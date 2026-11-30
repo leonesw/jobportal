@@ -72,7 +72,7 @@ BA_HEADER = {
     "User-Agent": "Stellenradar/1.3 (privates Bewerbungsportal)",
 }
 WEB_HEADER = {
-    "User-Agent": "Mozilla/5.0 (compatible; Stellenradar/1.6.1; privates Bewerbungsportal)",
+    "User-Agent": "Mozilla/5.0 (compatible; Stellenradar/1.6.2; privates Bewerbungsportal)",
     "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
 }
 
@@ -913,11 +913,16 @@ def text_von(element, pfad: str) -> str:
 def quelle_personio(firma: dict, heute: date) -> list[dict]:
     konto = firma["konto"]
     basis = f"https://{konto}.jobs.personio.{firma.get('domain', 'de')}"
-    try:
-        xml = abrufen(f"{basis}/xml?language=de", art="text")
-    except urllib.error.HTTPError as fehler:
-        if fehler.code != 404:
-            raise
+    # Seiten nur auf Englisch liefern für "language=de" den Fehler 404
+    xml = None
+    for zusatz in ("?language=de", "", "?language=en"):
+        try:
+            xml = abrufen(f"{basis}/xml{zusatz}", art="text")
+            break
+        except urllib.error.HTTPError as fehler:
+            if fehler.code != 404:
+                raise
+    if xml is None:
         return _personio_ohne_xml(firma, basis)  # Firma hat den XML-Feed abgeschaltet
     wurzel = ET.fromstring(xml.encode("utf-8"))
     ergebnis = []
@@ -946,10 +951,13 @@ def quelle_personio(firma: dict, heute: date) -> list[dict]:
 def _personio_ohne_xml(firma: dict, basis: str) -> list[dict]:
     """Personio-Seite ohne XML-Feed: zuerst die Suchdaten (search.json), sonst die Links der Stellenliste.
     Orte stehen dort nicht verlässlich – dann gilt "sitz" aus firmen.toml."""
-    try:
-        daten = abrufen(f"{basis}/search.json?language=de")
-    except Exception:  # noqa: BLE001
-        daten = None
+    daten = None
+    for zusatz in ("?language=de", "", "?language=en"):
+        try:
+            daten = abrufen(f"{basis}/search.json{zusatz}")
+            break
+        except Exception:  # noqa: BLE001
+            continue
     ergebnis = []
     if isinstance(daten, list) and daten:
         for j in daten:
@@ -969,7 +977,16 @@ def _personio_ohne_xml(firma: dict, basis: str) -> list[dict]:
                 "stufe": stufe_aus_system(j.get("seniority") or ""),
             })
         return ergebnis
-    seite = abrufen(f"{basis}/?language=de", art="text", kopf={"Accept": "text/html"})
+    seite = None
+    for zusatz in ("?language=de", "", "?language=en"):
+        try:
+            seite = abrufen(f"{basis}/{zusatz}", art="text", kopf={"Accept": "text/html"})
+            break
+        except urllib.error.HTTPError as fehler:
+            if fehler.code != 404:
+                raise
+    if seite is None:
+        raise ValueError(f"Personio-Konto '{firma['konto']}' nicht gefunden (404) – Konto in firmen.toml prüfen")
     gesehen = set()
     for a in _knoten(_baum(seite), "a"):
         m = re.search(r"/job/(\d+)", a["attrs"].get("href", ""))
@@ -1479,7 +1496,148 @@ def quelle_csb(firma: dict, heute: date) -> list[dict]:
     return list(gefunden.values())
 
 
+# --- Deloitte: job.deloitte.com (seit November 2026, Nachfolger von jobs.deloitte.de) ---
+
+_DELOITTE_JOB = re.compile(r"^(?:https?://job\.deloitte\.com)?/job-[^?#]*?-_(\d+)/?(?:[?#].*)?$")
+
+
+def _karte(anker: dict, kennung: str, muster: re.Pattern) -> dict:
+    """Kleinster umgebender Block, der nur diese eine Stelle enthält."""
+    karte, k = anker, anker
+    for _ in range(8):
+        k = k["eltern"]
+        if k is None:
+            break
+        andere = {m.group(1) for a in _knoten(k, "a")
+                  if (m := muster.match(html.unescape(a["attrs"].get("href", "")).strip()))} - {kennung}
+        if andere:
+            break
+        karte = k
+    return karte
+
+
+def quelle_deloitte(firma: dict, heute: date) -> list[dict]:
+    """Stellenlisten von job.deloitte.com je Standort (10 Stellen je Seite, Blättern mit ?page=N).
+    Je Stelle stehen alle Standorte als Links (?city=…) und Merkmale als Links (?chip=…) in der Karte."""
+    basis = firma.get("basis", "https://job.deloitte.com").rstrip("/")
+    seiten = firma.get("seiten") or {"/jobs-in-frankfurt-_c5": "Frankfurt am Main"}
+    gefunden: dict[str, dict] = {}
+    summe_gesamt = 0
+    for pfad, standort in seiten.items():
+        gesamt, gelesen = None, set()
+        for nummer in range(1, firma.get("max_seiten", 80) + 1):
+            url = f"{basis}{pfad}" + (f"?page={nummer}" if nummer > 1 else "")
+            if nummer == 1:
+                pruefe_robots(url)
+            seite = abrufen(url, art="text", kopf={"Accept": "text/html"})
+            if gesamt is None:
+                m = re.search(r"([\d.]+)\s*(?:Ergebnisse|results)", seite, re.I)
+                gesamt = als_zahl(m.group(1).replace(".", ""), 0) if m else 0
+                summe_gesamt += gesamt
+            anker: dict[str, list[dict]] = {}
+            for a in _knoten(_baum(seite), "a"):
+                m = _DELOITTE_JOB.match(html.unescape(a["attrs"].get("href", "")).strip())
+                if m:
+                    anker.setdefault(m.group(1), []).append(a)
+            neu = [nr for nr in anker if nr not in gelesen]
+            if not neu:
+                break
+            for nr in neu:
+                gelesen.add(nr)
+                titel = next((t for a in anker[nr] for t in _textteile(a)[:1]), "")
+                staedte, merkmale = [], []
+                for a in _knoten(_karte(anker[nr][0], nr, _DELOITTE_JOB), "a"):
+                    abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(html.unescape(a["attrs"].get("href", ""))).query)
+                    staedte += abfrage.get("city", [])
+                    merkmale += abfrage.get("chip", [])
+                stelle = gefunden.setdefault(nr, {
+                    "id": nr,
+                    "titel": titel,
+                    "firma": firma["name"],
+                    "orte": [],
+                    "datum": None,
+                    "link": f"{basis}{urllib.parse.urlsplit(html.unescape(anker[nr][0]['attrs']['href'])).path}",
+                    "hinweise": merkmale[:6],
+                    "arten": arten_aus_text(" ".join(merkmale)),
+                    "stufe": next((x for x in map(stufe_aus_system, merkmale) if x), None),
+                })
+                for ort in staedte + [standort]:
+                    if ort and ort not in stelle["orte"]:
+                        stelle["orte"].append(ort)
+            time.sleep(PAUSE_SEKUNDEN)
+            if gesamt and len(gelesen) >= gesamt:
+                break
+    if summe_gesamt:
+        TREFFER_LAUT_SUCHE[herkunft_von(firma)] = summe_gesamt
+    return list(gefunden.values())
+
+
+def quelle_workable(firma: dict, heute: date) -> list[dict]:
+    """Workable (z. B. Interpath): öffentliche Stellenliste des Karriere-Widgets."""
+    konto = firma["konto"]
+    url = f"https://apply.workable.com/api/v1/widget/accounts/{konto}"
+    pruefe_robots(url)
+    antwort = abrufen(url)
+    ergebnis = []
+    for j in antwort.get("jobs") or []:
+        orte = [l.get("city") for l in j.get("locations") or [] if l.get("city") and not l.get("hidden")]
+        orte = orte or [j.get("city") or ""]
+        kennung = str(j.get("shortcode") or j.get("code") or j.get("url") or "")
+        link = str(j.get("url") or j.get("shortlink") or f"https://apply.workable.com/{konto}/j/{kennung}/")
+        ergebnis.append({
+            "id": kennung,
+            "titel": str(j.get("title") or ""),
+            "firma": firma["name"],
+            "orte": [o for o in orte if o],
+            "datum": als_datum(j.get("published_on") or j.get("created_at")),
+            "link": link.split("?", 1)[0],
+            "hinweise": [str(j.get("department") or ""), str(j.get("function") or "")],
+            "arten": arten_aus_text(str(j.get("employment_type") or "")),
+            "stufe": stufe_aus_system(j.get("experience") or ""),
+        })
+    return ergebnis
+
+
+_AVATURE_JOB = re.compile(r"/JobDetail/[^/?#]+/(\d+)")
+
+
+def quelle_avature(firma: dict, heute: date) -> list[dict]:
+    """Stellensuche von Avature (z. B. Macquarie): Suche je Ort, 50 Stellen je Seite.
+    Gefundene Stellen gelten am gesuchten Ort."""
+    basis = firma["basis"].rstrip("/")
+    gefunden: dict[str, dict] = {}
+    for suchwort in firma.get("suche") or [""]:
+        offset = 0
+        for _ in range(20):
+            url = f"{basis}/SearchJobs/{urllib.parse.quote(suchwort)}?jobRecordsPerPage=50&jobOffset={offset}"
+            if offset == 0:
+                pruefe_robots(url)
+            seite = abrufen(url, art="text", kopf={"Accept": "text/html"})
+            anker: dict[str, list[dict]] = {}
+            for a in _knoten(_baum(seite), "a"):
+                m = _AVATURE_JOB.search(a["attrs"].get("href", ""))
+                if m:
+                    anker.setdefault(m.group(1), []).append(a)
+            for nr, liste in anker.items():
+                titel = next((t for a in liste for t in _textteile(a)[:1]), "")
+                stelle = gefunden.setdefault(nr, {
+                    "id": nr, "titel": titel, "firma": firma["name"], "orte": [], "datum": None,
+                    "link": urllib.parse.urljoin(basis + "/", html.unescape(liste[0]["attrs"]["href"])).split("?", 1)[0],
+                    "hinweise": [], "arten": set(), "stufe": None,
+                })
+                if suchwort and suchwort not in stelle["orte"]:
+                    stelle["orte"].append(suchwort)
+            offset += 50
+            time.sleep(PAUSE_SEKUNDEN)
+            if len(anker) < 50:
+                break
+    return list(gefunden.values())
+
+
 QUELLEN = {
+    "deloitte": quelle_deloitte,
+    "workable": quelle_workable,
+    "avature": quelle_avature,
     "join": quelle_join,
     "csb": quelle_csb,
     "personio": quelle_personio,
@@ -1594,8 +1752,10 @@ def sammle_firmen(cfg: dict, heute: date, protokoll: list) -> tuple[list[dict], 
             roh = abruf(firma, heute)
         except Exception as fehler:  # noqa: BLE001
             ausgefallen.add(herkunft_von(firma))
-            eintrag.update(status="fehler", fehler=str(fehler)[:200])
-            protokoll.append(f"{firma['name']} ({firma['system']}): {str(fehler)[:160]}")
+            # "probe = true": noch nicht geprüfte Quelle – Fehler nur im Protokoll, kein Warnhinweis
+            eintrag.update(status="ungeprüft" if firma.get("probe") else "fehler", fehler=str(fehler)[:200])
+            protokoll.append(f"{firma['name']} ({firma['system']}{', Probe' if firma.get('probe') else ''}): "
+                             f"{str(fehler)[:160]}")
             bericht.append(eintrag)
             continue
         zaehler = Counter()
@@ -2289,8 +2449,13 @@ _RECHTSFORMEN = {
 }
 
 
+_KURZE_FUELLWOERTER = {"am", "im", "in", "an", "of", "de", "la", "le", "du", "en", "zu", "mb", "wp", "st", "kg"}
+
+
 def firmenkern(name: str) -> set[str]:
-    return {w for w in normalisiere(name).split() if len(w) >= 3 and w not in _RECHTSFORMEN}
+    """Kennzeichnende Namensteile; auch kurze wie "EY" oder "KB" zählen."""
+    return {w for w in normalisiere(name).split()
+            if len(w) >= 2 and w not in _RECHTSFORMEN and w not in _KURZE_FUELLWOERTER}
 
 
 def verbinde_dubletten(ba_stellen: dict, firmen_stellen: list[dict], cfg: dict) -> tuple[list[dict], int]:
@@ -2520,7 +2685,7 @@ def main() -> None:
     firmen_stellen, doppelt = verbinde_dubletten(ba_stellen, firmen_stellen, cfg)
     if status != "ok":
         ausgefallen.add("ba")
-    firmen_fehler = sum(1 for b in firmen_bericht if b["status"] != "ok")
+    firmen_fehler = sum(1 for b in firmen_bericht if b["status"] == "fehler")
     firmen_status = ("ok" if not firmen_fehler else
                      "fehler" if firmen_fehler == len(firmen_bericht) else "teilweise") if firmen_bericht else "keine"
     dauer_firmen = time.monotonic() - start - dauer_ba

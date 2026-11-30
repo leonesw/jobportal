@@ -23,7 +23,13 @@
 #    ebnerstolz standorte, fachbereiche (nur für Ebner Stolz)
 #    join       konto = Teil nach "join.com/companies/"
 #    csb        basis, suche (Stellensuche von SuccessFactors
-#               "Career Site Builder", z. B. EY und Deloitte)
+#               "Career Site Builder", z. B. EY)
+#    deloitte   seiten (Stellenlisten von job.deloitte.com je Standort)
+#    workable   konto = Teil nach "apply.workable.com/"
+#    avature    basis, suche (Stellensuche von Avature, z. B. Macquarie)
+#
+#  "probe = true": Quelle ist noch nicht geprüft. Klappt der Abruf
+#  nicht, steht das nur im Protokoll, ohne Warnhinweis auf der Seite.
 #
 #  Steht eine Firma auf keiner abrufbaren Seite (z. B. nur auf
 #  LinkedIn), wirf ihre Stellen selbst ein: Webseite → "Stelle
@@ -69,17 +75,18 @@ ohne_marken = ["kpmgLAW"]
 # Enthält auch EY-Parthenon und Strategy and Transactions.
 [[firma]]
 name = "EY"
-aliase = ["Ernst & Young", "EY-Parthenon", "EY Parthenon"]
+aliase = ["Ernst & Young", "EY-Parthenon", "EY Parthenon", "EY Strategy & Transactions GmbH",
+          "EY GmbH & Co. KG WPG", "EY Real Estate GmbH"]
 system = "csb"
 basis = "https://careers.ey.com/ey"
 suche = ["Eschborn", "Frankfurt", "Mannheim"]
 
-# Stellensuche jobs.deloitte.de (Career Site Builder)
+# Stellenlisten von job.deloitte.com (Nachfolger von jobs.deloitte.de) je Standort
 [[firma]]
 name = "Deloitte"
-system = "csb"
-basis = "https://jobs.deloitte.de"
-suche = ["Frankfurt", "Mannheim"]
+aliase = ["Deloitte GmbH", "Deloitte GmbH Wirtschaftsprüfungsgesellschaft", "Deloitte Consulting GmbH"]
+system = "deloitte"
+seiten = { "/jobs-in-frankfurt-_c5" = "Frankfurt am Main", "/jobs-in-mannheim-_c11" = "Mannheim" }
 
 [[firma]]
 name = "Grant Thornton"
@@ -198,8 +205,17 @@ name = "AlixPartners"
 system = "greenhouse"
 konto = "alixpartners"
 
-# Nicht automatisch abrufbar (Stand 26.11.2026) – Stellen dieser Firmen
+# Interpath Advisory (Restrukturierung, Debt Advisory, Operational Deals) über Workable
+[[firma]]
+name = "Interpath Advisory"
+aliase = ["Interpath"]
+system = "workable"
+konto = "interpath-advisory"
+probe = true
+
+# Nicht automatisch abrufbar (Stand 30.11.2026) – Stellen dieser Firmen
 # kommen über die Arbeitsagentur, Jobalarme oder "Stelle einwerfen":
+# - Alvarez & Marsal: sperrt Abrufe von den GitHub-Servern (Fehler 403)
 # - FTI Consulting: Stellenplattform (SelectMinds) ohne lesbare Stellenliste
 # - BDO: keine offene Stellenliste (nur interne Suche mit Zugangsschlüssel)
 # - Rödl & Partner: eigene Karriereseite ohne lesbare Stellenliste;
@@ -263,12 +279,25 @@ bereiche = ["M&A / Corporate Finance"]
 # konto = "steinbeis-finance"
 # bereiche = ["M&A / Corporate Finance"]
 
-# Nicht automatisch abrufbar (Stand 26.11.2026):
+# Nicht automatisch abrufbar (Stand 30.11.2026):
+# - Deutsche Bank, BNP Paribas, Societe Generale: Karriereportale ohne
+#   lesbare Stellenliste je Standort; Deutsche Bank inseriert bei der
+#   Arbeitsagentur, sonst selbst einwerfen
+# - AUMOVIO: inseriert bei der Arbeitsagentur
 # - Lazard: Bewerberportal (Oleeo) ohne lesbare Stellenliste
 # - Rothschild & Co: eigene Seite ohne lesbare Stellenliste
 # - Emporion, hillstreet advisory partners, Terras, Comitis Capital:
 #   kein eigenes Bewerbersystem gefunden. Ihre Stellen erscheinen teils
 #   bei Arbeitnow (siehe einstellungen.toml) – sonst selbst einwerfen.
+
+# Macquarie (Debt Advisory, M&A, Coverage in Frankfurt) – Stellensuche von Avature
+[[firma]]
+name = "Macquarie"
+aliase = ["Macquarie Capital"]
+system = "avature"
+basis = "https://recruitment.macquarie.com/en_US/careers"
+suche = ["Frankfurt"]
+probe = true
 
 [[firma]]
 name = "Houlihan Lokey"
@@ -363,6 +392,17 @@ name = "HQ Capital"
 sitz = "Bad Homburg"
 system = "personio"
 konto = "hq-capital-deutschland-gmbh"
+bereiche = ["Private Equity"]
+
+# Triton: Praktika und Stellen auf Workday (Frankfurt)
+[[firma]]
+name = "Triton"
+aliase = ["Triton Partners", "Triton Beratungsgesellschaft"]
+system = "workday"
+host = "tritonpartners.wd3.myworkdayjobs.com"
+mandant = "tritonpartners"
+seiten = ["External"]
+suche = ["Frankfurt"]
 bereiche = ["Private Equity"]
 
 [[firma]]

@@ -164,11 +164,12 @@ begriffe = [
   "diligence", "transaktionsberatung", "deal advisory", "deals",
   "deal management", "deal execution", "deal analytics", "deal strategy", "transaction accounting",
   "spa advice", "financial advisory", "fdd",
+  "value creation", "accounting advisory", "capital markets & accounting",
 ]
 "Restrukturierung" = [
   "restrukturierung", "restructuring", "turnaround", "sanierungsberat",
   "sanierungsmanag", "sanierung", "krisenberat", "insolvenzberat",
-  "performance improvement",
+  "performance improvement", "business recovery",
 ]
 "M&A / Corporate Finance" = [
   "m&a", "m & a", "mergers", "acquisitions", "corporate finance",
@@ -176,6 +177,7 @@ begriffe = [
 ]
 "Investment Banking" = [
   "investment bank", "investmentbank", "equity capital markets", "financial sponsors",
+  "coverage",
 ]
 "Corporate Development" = [
   "corporate development", "corporate strategy", "unternehmensentwicklung",
