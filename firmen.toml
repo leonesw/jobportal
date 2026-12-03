@@ -87,6 +87,10 @@ name = "Deloitte"
 aliase = ["Deloitte GmbH", "Deloitte GmbH Wirtschaftsprüfungsgesellschaft", "Deloitte Consulting GmbH"]
 system = "deloitte"
 seiten = { "/jobs-in-frankfurt-_c5" = "Frankfurt am Main", "/jobs-in-mannheim-_c11" = "Mannheim" }
+# job.deloitte.com antwortet den GitHub-Servern mit "404" (im Browser klappt es) –
+# vermutlich eine Sperre für automatische Abrufe. Deloitte-Stellen kommen dann
+# weiter über die Arbeitsagentur; ein Fehler hier erzeugt keinen Warnhinweis.
+probe = true
 
 [[firma]]
 name = "Grant Thornton"
@@ -233,13 +237,12 @@ system = "personio"
 konto = "imap-ma-consultants-ag"
 bereiche = ["M&A / Corporate Finance"]
 
-# Personio ohne XML-Feed: Das Radar liest dann die Stellenliste der Seite.
-# Alle deutschen Stellen sind in Frankfurt (daher "sitz").
+# Lincoln hat Personio aufgegeben; die Stellen stehen jetzt bei Greenhouse
+# (weltweit, das Radar behält nur Frankfurt).
 [[firma]]
 name = "Lincoln International"
-sitz = "Frankfurt am Main"
-system = "personio"
-konto = "lincoln-international-ag"
+system = "greenhouse"
+konto = "lincolninternational"
 bereiche = ["M&A / Corporate Finance"]
 
 [[firma]]
